@@ -21,7 +21,13 @@ export function ApplicantRegistrationPage() {
     apiClient
       .listApplicants({ limit: 25 })
       .then((res) => setApplicants(res.items))
-      .catch(() => {});
+      .catch((err) => {
+        setError(
+          err instanceof ApiClientError
+            ? { code: err.code, message: err.message }
+            : { message: 'Failed to load applicants.' }
+        );
+      });
   };
 
   useEffect(() => {

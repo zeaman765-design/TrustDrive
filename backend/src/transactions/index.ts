@@ -91,3 +91,22 @@ export {
   type ProcessEventsOptions,
   type ProcessEventsResult,
 } from './eventProcessor.js';
+
+export {
+  projectLicenseEvent,
+  type LicenseEventProjectionOutcome,
+  type LicenseEventProjectionResult,
+  type LicenseProjectionDbClient,
+  type LicenseProjectionRecord,
+} from './licenseEventHandler.js';
+
+export {
+  reconcilePendingLicensesFromEvents,
+  runSyncCycle,
+  startBlockchainSyncWorker,
+  type BlockchainSyncWorker,
+  type RunSyncCycleOptions,
+  type SyncCycleResult,
+  type SyncWorkerDbClient,
+  type SyncWorkerOptions,
+} from './syncWorker.js';

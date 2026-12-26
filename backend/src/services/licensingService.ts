@@ -10,6 +10,7 @@ import {
 import {
   BlockchainConfigError,
   BlockchainConnectionError,
+  createJsonRpcProvider,
   sanitizeBlockchainError,
   scrubSensitiveText,
 } from '../blockchain/index.js';
@@ -27,7 +28,10 @@ import {
   collectEnvSecrets,
   sendRoleTransaction,
   toJsonValue,
+  trackTransactionConfirmation,
   validateIdempotencyKey,
+  type LifecycleDbClient,
+  type LifecycleProviderLike,
   type SendRoleTransactionDeps,
   type SendRoleTransactionResult,
   type TransactionsDbClient,
@@ -396,7 +400,56 @@ export function createLicensingService(
     params: Parameters<TransactionDispatcher>[0]
   ): Promise<SendRoleTransactionResult> => {
     try {
-      return await dispatchTransaction(params, buildTxDeps(db));
+      const txDeps = buildTxDeps(db);
+      const result = await dispatchTransaction(params, txDeps);
+
+      if (
+        !deps?.sendTransaction &&
+        (result.transaction.status === BlockchainTxStatus.BROADCAST ||
+          result.transaction.status === BlockchainTxStatus.MINED)
+      ) {
+        const ownsProvider = txDeps.provider === undefined;
+        const provider =
+          txDeps.provider ??
+          createJsonRpcProvider({
+            env: txDeps.env ?? env,
+            rpcUrl: txDeps.rpcUrl,
+          });
+        try {
+          const tracked = await trackTransactionConfirmation(
+            db as unknown as LifecycleDbClient,
+            provider as unknown as LifecycleProviderLike,
+            result.transaction.id,
+            {
+              env: txDeps.env ?? env,
+              rpcUrl: txDeps.rpcUrl,
+              now,
+            }
+          );
+
+          if (
+            tracked.status === BlockchainTxStatus.FAILED ||
+            tracked.status === BlockchainTxStatus.DROPPED
+          ) {
+            throw new TransactionBroadcastError(
+              tracked.lastErrorMessage ??
+                'On-chain transaction failed or was dropped before confirmation.',
+              tracked.lastErrorCode ?? 'EXECUTION_REVERTED'
+            );
+          }
+
+          return {
+            ...result,
+            transaction: tracked,
+          };
+        } finally {
+          if (ownsProvider && typeof (provider as { destroy?: () => void }).destroy === 'function') {
+            (provider as { destroy: () => void }).destroy();
+          }
+        }
+      }
+
+      return result;
     } catch (error) {
       mapTxError(error, getSecrets());
     }
@@ -1771,18 +1824,22 @@ export function createLicensingService(
         };
       }
 
+      const isConfirmed =
+        txResult.transaction.status === BlockchainTxStatus.CONFIRMED;
       const suspendedAt = now();
-      let updatedLicense: LicenseRecord;
-      try {
-        updatedLicense = await db.license.update({
-          where: { id: license.id },
-          data: {
-            status: LicenseStatus.SUSPENDED,
-            suspendedAt,
-          },
-        });
-      } catch (error) {
-        mapDbError(error);
+      let updatedLicense: LicenseRecord = license;
+      if (isConfirmed) {
+        try {
+          updatedLicense = await db.license.update({
+            where: { id: license.id },
+            data: {
+              status: LicenseStatus.SUSPENDED,
+              suspendedAt,
+            },
+          });
+        } catch (error) {
+          mapDbError(error);
+        }
       }
 
       await db.auditLog.create({
@@ -1795,6 +1852,7 @@ export function createLicensingService(
           metadata: {
             reason,
             transactionId: txResult.transaction.id,
+            pendingConfirmation: !isConfirmed,
           },
         },
       });
@@ -1897,17 +1955,21 @@ export function createLicensingService(
         };
       }
 
-      let updatedLicense: LicenseRecord;
-      try {
-        updatedLicense = await db.license.update({
-          where: { id: license.id },
-          data: {
-            status: LicenseStatus.ACTIVE,
-            suspendedAt: null,
-          },
-        });
-      } catch (error) {
-        mapDbError(error);
+      const isConfirmed =
+        txResult.transaction.status === BlockchainTxStatus.CONFIRMED;
+      let updatedLicense: LicenseRecord = license;
+      if (isConfirmed) {
+        try {
+          updatedLicense = await db.license.update({
+            where: { id: license.id },
+            data: {
+              status: LicenseStatus.ACTIVE,
+              suspendedAt: null,
+            },
+          });
+        } catch (error) {
+          mapDbError(error);
+        }
       }
 
       await db.auditLog.create({
@@ -1919,6 +1981,7 @@ export function createLicensingService(
           entityId: updatedLicense.id,
           metadata: {
             transactionId: txResult.transaction.id,
+            pendingConfirmation: !isConfirmed,
           },
         },
       });
@@ -2020,18 +2083,22 @@ export function createLicensingService(
         };
       }
 
+      const isConfirmed =
+        txResult.transaction.status === BlockchainTxStatus.CONFIRMED;
       const revokedAt = now();
-      let updatedLicense: LicenseRecord;
-      try {
-        updatedLicense = await db.license.update({
-          where: { id: license.id },
-          data: {
-            status: LicenseStatus.REVOKED,
-            revokedAt,
-          },
-        });
-      } catch (error) {
-        mapDbError(error);
+      let updatedLicense: LicenseRecord = license;
+      if (isConfirmed) {
+        try {
+          updatedLicense = await db.license.update({
+            where: { id: license.id },
+            data: {
+              status: LicenseStatus.REVOKED,
+              revokedAt,
+            },
+          });
+        } catch (error) {
+          mapDbError(error);
+        }
       }
 
       await db.auditLog.create({
@@ -2044,6 +2111,7 @@ export function createLicensingService(
           metadata: {
             reason,
             transactionId: txResult.transaction.id,
+            pendingConfirmation: !isConfirmed,
           },
         },
       });

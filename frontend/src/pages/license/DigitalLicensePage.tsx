@@ -11,26 +11,27 @@ import { StatusBadge } from '../../components/StatusBadge.js';
 import type { LicenseDto } from '../../types/api.js';
 
 const DEMO_SAMPLE_LICENSE: LicenseDto = {
-  id: '00000000-0000-4000-8000-000000000001',
+  id: '00000000-0000-4000-8000-000000000302',
   onChainLicenseId:
-    '0x1111111111111111111111111111111111111111111111111111111111111111',
-  licenseNumber: 'ETH-OR-2026-DEMO1',
-  applicantId: '00000000-0000-4000-8000-000000000010',
+    '0xd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2',
+  licenseNumber: 'TD-TEST-2026-0002',
+  applicantId: '00000000-0000-4000-8000-000000000101',
   cycleId: null,
-  previousLicenseId: null,
+  previousLicenseId: '00000000-0000-4000-8000-000000000301',
   category: 2,
   status: 'ACTIVE',
-  metadataHash: null,
+  metadataHash:
+    '0xe2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2',
   verificationHash:
-    '0xaaaa2222bbbb3333cccc4444dddd5555eeee6666ffff77778888999900001111',
+    '0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2',
   issuerAddress: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
-  issuedByUserId: null,
-  issuedAt: '2026-01-10T09:00:00.000Z',
-  expiresAt: '2028-01-10T09:00:00.000Z',
+  issuedByUserId: '00000000-0000-4000-8000-000000000001',
+  issuedAt: '2026-01-10T10:00:00.000Z',
+  expiresAt: '2029-01-10T10:00:00.000Z',
   suspendedAt: null,
   revokedAt: null,
-  createdAt: '2026-01-10T09:00:00.000Z',
-  updatedAt: '2026-01-10T09:00:00.000Z',
+  createdAt: '2026-01-10T10:00:00.000Z',
+  updatedAt: '2026-01-10T10:00:00.000Z',
 };
 
 export function DigitalLicensePage() {
@@ -54,12 +55,19 @@ export function DigitalLicensePage() {
             setLookupId(res.items[0].id);
           }
         })
-        .catch(() => {});
+        .catch((err) => {
+          setError(
+            err instanceof ApiClientError
+              ? err.message
+              : 'Failed to load issued licenses from backend.'
+          );
+        });
     }
   }, [token, user, id]);
 
   useEffect(() => {
-    if (id && token) {
+    const isDemoSession = !token || user?.role === 'DRIVER' || user?.role === 'ADMINISTRATOR';
+    if (id && token && !isDemoSession) {
       setLoading(true);
       setError(null);
       apiClient
@@ -72,10 +80,16 @@ export function DigitalLicensePage() {
           setError(err instanceof ApiClientError ? err.message : 'Unable to load license.');
         })
         .finally(() => setLoading(false));
-    } else if (!token && !id) {
+    } else if (isDemoSession && !id) {
       setLicense(DEMO_SAMPLE_LICENSE);
+      setError(null);
+    } else if (isDemoSession && id) {
+      setLicense(null);
+      setError(
+        'Demo/unauthenticated sessions cannot fetch private license records by UUID. Use Public Verification or sign in as an operational role.'
+      );
     }
-  }, [id, token]);
+  }, [id, token, user?.role]);
 
   const handleLookup = (e: FormEvent) => {
     e.preventDefault();

@@ -73,7 +73,7 @@ export interface QualificationCycleDto {
   examRecordedAt: string | null;
   cancellationReason: string | null;
   cancelledAt: string | null;
-  createdAt: string;
+  startedAt: string;
   updatedAt: string;
 }
 

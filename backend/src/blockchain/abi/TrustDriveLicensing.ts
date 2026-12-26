@@ -9,8 +9,8 @@ export const TRUSTDRIVE_LICENSING_METADATA = {
   "sourceName": "contracts/TrustDriveLicensing.sol",
   "format": "hh3-artifact-1",
   "abiEntryCount": 78,
-  "bytecodeSha256": "0x6a6b9627a9db83c7de332f6d05d237f31eef2f5514709c8dc5f4aed358ba48bc",
-  "deployedBytecodeSha256": "0x6285d7291ce0c252bc6a88e52d202875997ec192859e8bb4145f76fd89ada14b"
+  "bytecodeSha256": "0x01338f3b2dfa91a09782c95eb4a0758352fb66e469a360f61d779ce757e36c8a",
+  "deployedBytecodeSha256": "0xfe6fd8942b19a93f4166c8cd6d02a8cb6995292a575ce887a3121a97a883bc69"
 } as const;
 
 export const TRUSTDRIVE_LICENSING_ABI: InterfaceAbi = [

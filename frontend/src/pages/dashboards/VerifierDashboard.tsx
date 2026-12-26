@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { QrCode, Search, ShieldCheck } from 'lucide-react';
-import { apiClient } from '../../api/client.js';
+import { apiClient, ApiClientError } from '../../api/client.js';
 import { DataTable, type DataTableColumn } from '../../components/DataTable.js';
+import { ErrorBanner } from '../../components/ErrorBanner.js';
 import { KpiCard } from '../../components/KpiCard.js';
 import { LoadingSpinner } from '../../components/LoadingSpinner.js';
 import { StatusBadge } from '../../components/StatusBadge.js';
@@ -12,13 +13,18 @@ export function VerifierDashboard() {
   const [licenseInput, setLicenseInput] = useState('');
   const [licenses, setLicenses] = useState<LicenseDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
     apiClient
       .listLicenses({ limit: 15 })
       .then((res) => setLicenses(res.items))
-      .catch(() => {})
+      .catch((err) => {
+        setError(
+          err instanceof ApiClientError ? err.message : 'Failed to load recent licenses.'
+        );
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -73,6 +79,8 @@ export function VerifierDashboard() {
           <span>Open QR Scanner</span>
         </Link>
       </div>
+
+      {error ? <ErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <KpiCard

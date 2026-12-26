@@ -1,14 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Users, BookOpen, CheckCircle2, Search } from 'lucide-react';
-import { apiClient, ApiClientError, createIdempotencyKey } from '../../api/client.js';
+import {
+  apiClient,
+  ApiClientError,
+  resolveOperationIdempotencyKey,
+  type IdempotencyKeySlot,
+} from '../../api/client.js';
 import { DataTable, type DataTableColumn } from '../../components/DataTable.js';
 import { ErrorBanner } from '../../components/ErrorBanner.js';
 import { KpiCard } from '../../components/KpiCard.js';
 import { LoadingSpinner } from '../../components/LoadingSpinner.js';
 import { StatusBadge } from '../../components/StatusBadge.js';
 import { useToast } from '../../components/Toast.js';
-import type { ApplicantDto, QualificationCycleDto } from '../../types/api.js';
+import { TxStatusCard, getTxToastFeedback, isTerminalTxStatus } from '../../components/TxStatusCard.js';
+import type { ApplicantDto, BlockchainTransactionDto, QualificationCycleDto } from '../../types/api.js';
 
 export function DrivingSchoolDashboard() {
   const { pushToast } = useToast();
@@ -17,8 +23,13 @@ export function DrivingSchoolDashboard() {
   const [filterMode, setFilterMode] = useState<'ALL' | 'PENDING' | 'COMPLETED'>('ALL');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [txResult, setTxResult] = useState<{
+    transaction: BlockchainTransactionDto;
+    deduplicated: boolean;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const trainKeyRef = useRef<IdempotencyKeySlot | null>(null);
 
   const loadData = () => {
     Promise.all([apiClient.listApplicants({ limit: 50 }), apiClient.listCycles({ limit: 50 })])
@@ -44,8 +55,12 @@ export function DrivingSchoolDashboard() {
     setBusyId(cycleId);
     setError(null);
     try {
-      await apiClient.recordTraining(cycleId, createIdempotencyKey('school-dash-train'));
-      pushToast('Training completion recorded on-chain.', 'success');
+      const key = resolveOperationIdempotencyKey(trainKeyRef, 'school-dash-train', cycleId);
+      const res = await apiClient.recordTraining(cycleId, key);
+      trainKeyRef.current = null;
+      setTxResult({ transaction: res.transaction, deduplicated: res.deduplicated });
+      const fb = getTxToastFeedback(res.transaction, 'Training completion recorded on-chain.');
+      pushToast(fb.message, fb.variant);
       loadData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Failed to record training.');
@@ -143,6 +158,21 @@ export function DrivingSchoolDashboard() {
       </div>
 
       {error ? <ErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
+
+      {txResult ? (
+        <TxStatusCard
+          transaction={txResult.transaction}
+          deduplicated={txResult.deduplicated}
+          onTransactionUpdate={(updated) => {
+            setTxResult((prev) => (prev ? { ...prev, transaction: updated } : null));
+            if (isTerminalTxStatus(updated.status)) {
+              const fb = getTxToastFeedback(updated, 'Training completion confirmed on-chain.');
+              pushToast(fb.message, fb.variant);
+              loadData();
+            }
+          }}
+        />
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <KpiCard

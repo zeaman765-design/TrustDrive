@@ -1,9 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { apiClient, ApiClientError, createIdempotencyKey } from '../../api/client.js';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  apiClient,
+  ApiClientError,
+  resolveOperationIdempotencyKey,
+  type IdempotencyKeySlot,
+} from '../../api/client.js';
 import { ErrorBanner } from '../../components/ErrorBanner.js';
 import { FormField } from '../../components/FormField.js';
 import { useToast } from '../../components/Toast.js';
-import { TxStatusCard } from '../../components/TxStatusCard.js';
+import { TxStatusCard, getTxToastFeedback, isTerminalTxStatus } from '../../components/TxStatusCard.js';
 import type { BlockchainTransactionDto, QualificationCycleDto } from '../../types/api.js';
 
 export function ExamWorkflowPage() {
@@ -17,12 +22,19 @@ export function ExamWorkflowPage() {
   } | null>(null);
   const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const examKeyRef = useRef<IdempotencyKeySlot | null>(null);
 
   const loadCycles = () => {
     apiClient
       .listCycles({ limit: 50, status: 'IN_PROGRESS' })
       .then((res) => setCycles(res.items.filter((c) => c.trainingCompleted && c.examResult !== 'PASSED')))
-      .catch(() => {});
+      .catch((err) => {
+        setError(
+          err instanceof ApiClientError
+            ? { code: err.code, message: err.message }
+            : { message: 'Failed to load eligible qualification cycles.' }
+        );
+      });
   };
 
   useEffect(() => {
@@ -35,9 +47,12 @@ export function ExamWorkflowPage() {
     setError(null);
     setBusy(true);
     try {
-      const res = await apiClient.recordExam(cycleId, result, createIdempotencyKey('exam'));
+      const key = resolveOperationIdempotencyKey(examKeyRef, 'exam', `${cycleId}|${result}`);
+      const res = await apiClient.recordExam(cycleId, result, key);
+      examKeyRef.current = null;
       setTxResult({ transaction: res.transaction, deduplicated: res.deduplicated });
-      pushToast(`Examination result (${result}) recorded.`, 'success');
+      const fb = getTxToastFeedback(res.transaction, `Examination result (${result}) confirmed on-chain.`);
+      pushToast(fb.message, fb.variant);
       loadCycles();
     } catch (err) {
       setError(
@@ -64,7 +79,18 @@ export function ExamWorkflowPage() {
       ) : null}
 
       {txResult ? (
-        <TxStatusCard transaction={txResult.transaction} deduplicated={txResult.deduplicated} />
+        <TxStatusCard
+          transaction={txResult.transaction}
+          deduplicated={txResult.deduplicated}
+          onTransactionUpdate={(updated) => {
+            setTxResult((prev) => (prev ? { ...prev, transaction: updated } : null));
+            if (isTerminalTxStatus(updated.status)) {
+              const fb = getTxToastFeedback(updated, `Examination result (${result}) confirmed on-chain.`);
+              pushToast(fb.message, fb.variant);
+              loadCycles();
+            }
+          }}
+        />
       ) : null}
 
       <form

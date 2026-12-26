@@ -1,11 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { apiClient, ApiClientError, createIdempotencyKey } from '../../api/client.js';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  apiClient,
+  ApiClientError,
+  resolveOperationIdempotencyKey,
+  type IdempotencyKeySlot,
+} from '../../api/client.js';
 import { useAuth } from '../../auth/AuthContext.js';
 import { ErrorBanner } from '../../components/ErrorBanner.js';
 import { FormField } from '../../components/FormField.js';
 import { StatusBadge } from '../../components/StatusBadge.js';
 import { useToast } from '../../components/Toast.js';
-import { TxStatusCard } from '../../components/TxStatusCard.js';
+import { TxStatusCard, getTxToastFeedback, isTerminalTxStatus } from '../../components/TxStatusCard.js';
 import type {
   ApplicantDto,
   BlockchainTransactionDto,
@@ -34,13 +39,23 @@ export function TrainingWorkflowPage() {
   const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const startKeyRef = useRef<IdempotencyKeySlot | null>(null);
+  const trainKeyRef = useRef<IdempotencyKeySlot | null>(null);
+  const cancelKeyRef = useRef<IdempotencyKeySlot | null>(null);
+
   const loadData = () => {
     Promise.all([apiClient.listApplicants({ limit: 50 }), apiClient.listCycles({ limit: 50 })])
       .then(([a, c]) => {
         setApplicants(a.items);
         setCycles(c.items);
       })
-      .catch(() => {});
+      .catch((err) => {
+        setError(
+          err instanceof ApiClientError
+            ? { code: err.code, message: err.message }
+            : { message: 'Failed to load applicants and qualification cycles.' }
+        );
+      });
   };
 
   useEffect(() => {
@@ -52,12 +67,16 @@ export function TrainingWorkflowPage() {
     setError(null);
     setBusy(true);
     try {
-      const res = await apiClient.startCycle(
-        { applicantId, category, cycleType },
-        createIdempotencyKey('cycle-start')
+      const key = resolveOperationIdempotencyKey(
+        startKeyRef,
+        'cycle-start',
+        `${applicantId}|${category}|${cycleType}`
       );
+      const res = await apiClient.startCycle({ applicantId, category, cycleType }, key);
+      startKeyRef.current = null;
       setTxResult({ transaction: res.transaction, deduplicated: res.deduplicated });
-      pushToast('Qualification cycle started.', 'success');
+      const fb = getTxToastFeedback(res.transaction, 'Qualification cycle started on-chain.');
+      pushToast(fb.message, fb.variant);
       loadData();
     } catch (err) {
       setError(
@@ -76,12 +95,12 @@ export function TrainingWorkflowPage() {
     setError(null);
     setBusy(true);
     try {
-      const res = await apiClient.recordTraining(
-        selectedCycleId,
-        createIdempotencyKey('training')
-      );
+      const key = resolveOperationIdempotencyKey(trainKeyRef, 'training', selectedCycleId);
+      const res = await apiClient.recordTraining(selectedCycleId, key);
+      trainKeyRef.current = null;
       setTxResult({ transaction: res.transaction, deduplicated: res.deduplicated });
-      pushToast('Training completion recorded on-chain.', 'success');
+      const fb = getTxToastFeedback(res.transaction, 'Training completion recorded on-chain.');
+      pushToast(fb.message, fb.variant);
       loadData();
     } catch (err) {
       setError(
@@ -104,13 +123,17 @@ export function TrainingWorkflowPage() {
     setError(null);
     setBusy(true);
     try {
-      const res = await apiClient.cancelCycle(
-        selectedCycleId,
-        cancelReason.trim(),
-        createIdempotencyKey('cancel-cycle')
+      const trimmedReason = cancelReason.trim();
+      const key = resolveOperationIdempotencyKey(
+        cancelKeyRef,
+        'cancel-cycle',
+        `${selectedCycleId}|${trimmedReason}`
       );
+      const res = await apiClient.cancelCycle(selectedCycleId, trimmedReason, key);
+      cancelKeyRef.current = null;
       setTxResult({ transaction: res.transaction, deduplicated: res.deduplicated });
-      pushToast('Qualification cycle cancelled.', 'success');
+      const fb = getTxToastFeedback(res.transaction, 'Qualification cycle cancelled on-chain.');
+      pushToast(fb.message, fb.variant);
       setCancelReason('');
       loadData();
     } catch (err) {
@@ -141,7 +164,18 @@ export function TrainingWorkflowPage() {
       ) : null}
 
       {txResult ? (
-        <TxStatusCard transaction={txResult.transaction} deduplicated={txResult.deduplicated} />
+        <TxStatusCard
+          transaction={txResult.transaction}
+          deduplicated={txResult.deduplicated}
+          onTransactionUpdate={(updated) => {
+            setTxResult((prev) => (prev ? { ...prev, transaction: updated } : null));
+            if (isTerminalTxStatus(updated.status)) {
+              const fb = getTxToastFeedback(updated, `${updated.action} confirmed on-chain.`);
+              pushToast(fb.message, fb.variant);
+              loadData();
+            }
+          }}
+        />
       ) : null}
 
       {isAuthority ? (
@@ -191,8 +225,6 @@ export function TrainingWorkflowPage() {
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             >
               <option value="INITIAL">INITIAL</option>
-              <option value="RENEWAL">RENEWAL</option>
-              <option value="REAPPLICATION">REAPPLICATION</option>
             </select>
           </FormField>
 

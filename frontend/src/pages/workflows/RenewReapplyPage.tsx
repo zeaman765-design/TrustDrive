@@ -1,9 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { apiClient, ApiClientError, createIdempotencyKey } from '../../api/client.js';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  apiClient,
+  ApiClientError,
+  resolveOperationIdempotencyKey,
+  type IdempotencyKeySlot,
+} from '../../api/client.js';
 import { ErrorBanner } from '../../components/ErrorBanner.js';
 import { FormField } from '../../components/FormField.js';
 import { useToast } from '../../components/Toast.js';
-import { TxStatusCard } from '../../components/TxStatusCard.js';
+import { TxStatusCard, getTxToastFeedback, isTerminalTxStatus } from '../../components/TxStatusCard.js';
 import type {
   BlockchainTransactionDto,
   LicenseDto,
@@ -29,6 +34,8 @@ export function RenewReapplyPage() {
   } | null>(null);
   const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const startKeyRef = useRef<IdempotencyKeySlot | null>(null);
+  const renewKeyRef = useRef<IdempotencyKeySlot | null>(null);
 
   const loadData = () => {
     Promise.all([apiClient.listLicenses({ limit: 50 }), apiClient.listCycles({ limit: 50 })])
@@ -36,7 +43,13 @@ export function RenewReapplyPage() {
         setLicenses(l.items);
         setCycles(c.items);
       })
-      .catch(() => {});
+      .catch((err) => {
+        setError(
+          err instanceof ApiClientError
+            ? { code: err.code, message: err.message }
+            : { message: 'Failed to load licenses and qualification cycles.' }
+        );
+      });
   };
 
   useEffect(() => {
@@ -50,6 +63,11 @@ export function RenewReapplyPage() {
     setError(null);
     setBusy(true);
     try {
+      const key = resolveOperationIdempotencyKey(
+        startKeyRef,
+        `start-${cycleType.toLowerCase()}`,
+        `${selectedLicense.id}|${cycleType}`
+      );
       const res = await apiClient.startCycle(
         {
           applicantId: selectedLicense.applicantId,
@@ -57,10 +75,15 @@ export function RenewReapplyPage() {
           cycleType,
           priorLicenseId: selectedLicense.id,
         },
-        createIdempotencyKey(`start-${cycleType.toLowerCase()}`)
+        key
       );
+      startKeyRef.current = null;
       setTxResult({ transaction: res.transaction, deduplicated: res.deduplicated });
-      pushToast(`${cycleType} cycle started. Complete training & exam next.`, 'success');
+      const fb = getTxToastFeedback(
+        res.transaction,
+        `${cycleType} cycle started on-chain. Complete training & exam next.`
+      );
+      pushToast(fb.message, fb.variant);
       loadData();
     } catch (err) {
       setError(
@@ -79,16 +102,27 @@ export function RenewReapplyPage() {
     setError(null);
     setBusy(true);
     try {
+      const key = resolveOperationIdempotencyKey(
+        renewKeyRef,
+        'renew',
+        `${priorLicenseId}|${renewalCycleId}|${expiresAt}`
+      );
       const res = await apiClient.renewLicense(
         priorLicenseId,
         {
           expiresAt: new Date(`${expiresAt}T23:59:59.000Z`).toISOString(),
           cycleId: renewalCycleId || undefined,
         },
-        createIdempotencyKey('renew')
+        key
       );
+      renewKeyRef.current = null;
       setTxResult({ transaction: res.transaction, deduplicated: res.deduplicated });
-      pushToast(`New license ${res.license.licenseNumber} issued.`, 'success');
+      const fb = getTxToastFeedback(
+        res.transaction,
+        `New license ${res.license.licenseNumber} issued on-chain.`,
+        `New license ${res.license.licenseNumber} created (${res.transaction.status}). Waiting for confirmation...`
+      );
+      pushToast(fb.message, fb.variant);
       loadData();
     } catch (err) {
       setError(
@@ -123,7 +157,18 @@ export function RenewReapplyPage() {
       ) : null}
 
       {txResult ? (
-        <TxStatusCard transaction={txResult.transaction} deduplicated={txResult.deduplicated} />
+        <TxStatusCard
+          transaction={txResult.transaction}
+          deduplicated={txResult.deduplicated}
+          onTransactionUpdate={(updated) => {
+            setTxResult((prev) => (prev ? { ...prev, transaction: updated } : null));
+            if (isTerminalTxStatus(updated.status)) {
+              const fb = getTxToastFeedback(updated, `${updated.action} confirmed on-chain.`);
+              pushToast(fb.message, fb.variant);
+              loadData();
+            }
+          }}
+        />
       ) : null}
 
       <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">

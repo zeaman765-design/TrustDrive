@@ -1,11 +1,16 @@
-import { useEffect, useState } from 'react';
-import { apiClient, ApiClientError, createIdempotencyKey } from '../../api/client.js';
+import { useEffect, useRef, useState } from 'react';
+import {
+  apiClient,
+  ApiClientError,
+  resolveOperationIdempotencyKey,
+  type IdempotencyKeySlot,
+} from '../../api/client.js';
 import { ConfirmDialog } from '../../components/ConfirmDialog.js';
 import { ErrorBanner } from '../../components/ErrorBanner.js';
 import { FormField } from '../../components/FormField.js';
 import { StatusBadge } from '../../components/StatusBadge.js';
 import { useToast } from '../../components/Toast.js';
-import { TxStatusCard } from '../../components/TxStatusCard.js';
+import { TxStatusCard, getTxToastFeedback, isTerminalTxStatus } from '../../components/TxStatusCard.js';
 import type { BlockchainTransactionDto, LicenseDto } from '../../types/api.js';
 
 type PendingAction = 'SUSPEND' | 'REINSTATE' | 'REVOKE' | null;
@@ -23,12 +28,19 @@ export function LicenseStatusPage() {
   } | null>(null);
   const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const statusKeyRef = useRef<IdempotencyKeySlot | null>(null);
 
   const loadLicenses = () => {
     apiClient
       .listLicenses({ limit: 50 })
       .then((res) => setLicenses(res.items))
-      .catch(() => {});
+      .catch((err) => {
+        setError(
+          err instanceof ApiClientError
+            ? { code: err.code, message: err.message }
+            : { message: 'Failed to load licenses.' }
+        );
+      });
   };
 
   useEffect(() => {
@@ -42,23 +54,27 @@ export function LicenseStatusPage() {
     setError(null);
     setBusy(true);
     try {
+      const trimmedReason = reason.trim();
+      const key = resolveOperationIdempotencyKey(
+        statusKeyRef,
+        pendingAction.toLowerCase(),
+        `${pendingAction}|${licenseId}|${trimmedReason}`
+      );
       const res =
         pendingAction === 'SUSPEND'
-          ? await apiClient.suspendLicense(
-              licenseId,
-              reason.trim() || undefined,
-              createIdempotencyKey('suspend')
-            )
+          ? await apiClient.suspendLicense(licenseId, trimmedReason || undefined, key)
           : pendingAction === 'REINSTATE'
-            ? await apiClient.reinstateLicense(licenseId, createIdempotencyKey('reinstate'))
-            : await apiClient.revokeLicense(
-                licenseId,
-                reason.trim() || undefined,
-                createIdempotencyKey('revoke')
-              );
+            ? await apiClient.reinstateLicense(licenseId, key)
+            : await apiClient.revokeLicense(licenseId, trimmedReason || undefined, key);
 
+      statusKeyRef.current = null;
       setTxResult({ transaction: res.transaction, deduplicated: res.deduplicated });
-      pushToast(`License status updated to ${res.license.status}.`, 'success');
+      const fb = getTxToastFeedback(
+        res.transaction,
+        `License status updated to ${res.license.status}.`,
+        `Status change submitted (${res.transaction.status}). Waiting for on-chain confirmation...`
+      );
+      pushToast(fb.message, fb.variant);
       setReason('');
       setPendingAction(null);
       loadLicenses();
@@ -90,7 +106,18 @@ export function LicenseStatusPage() {
       ) : null}
 
       {txResult ? (
-        <TxStatusCard transaction={txResult.transaction} deduplicated={txResult.deduplicated} />
+        <TxStatusCard
+          transaction={txResult.transaction}
+          deduplicated={txResult.deduplicated}
+          onTransactionUpdate={(updated) => {
+            setTxResult((prev) => (prev ? { ...prev, transaction: updated } : null));
+            if (isTerminalTxStatus(updated.status)) {
+              const fb = getTxToastFeedback(updated, `${updated.action} confirmed on-chain.`);
+              pushToast(fb.message, fb.variant);
+              loadLicenses();
+            }
+          }}
+        />
       ) : null}
 
       <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">

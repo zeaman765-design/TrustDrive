@@ -33,6 +33,24 @@ export function createIdempotencyKey(prefix = 'td'): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+export interface IdempotencyKeySlot {
+  signature: string;
+  key: string;
+}
+
+export function resolveOperationIdempotencyKey(
+  slot: { current: IdempotencyKeySlot | null },
+  prefix: string,
+  signature: string
+): string {
+  if (slot.current && slot.current.signature === signature) {
+    return slot.current.key;
+  }
+  const key = createIdempotencyKey(prefix);
+  slot.current = { signature, key };
+  return key;
+}
+
 let authTokenGetter: (() => string | null) | null = null;
 let unauthorizedHandler: (() => void) | null = null;
 

@@ -92,7 +92,15 @@ export function TransactionsPage() {
 
       {transaction ? (
         <div className="space-y-4">
-          <TxStatusCard transaction={transaction} />
+          <TxStatusCard
+            transaction={transaction}
+            onTransactionUpdate={(updated) => {
+              setTransaction(updated);
+              setHistory((prev) =>
+                [updated, ...prev.filter((item) => item.id !== updated.id)].slice(0, 10)
+              );
+            }}
+          />
           <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-600 shadow-xs">
             <h2 className="mb-3 text-sm font-semibold text-slate-900">On-Chain Audit Details</h2>
             <dl className="grid gap-3 sm:grid-cols-3">

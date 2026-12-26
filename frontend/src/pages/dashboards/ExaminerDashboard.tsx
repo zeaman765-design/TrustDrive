@@ -1,14 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ClipboardList, CheckCircle2, XCircle, Search } from 'lucide-react';
-import { apiClient, ApiClientError, createIdempotencyKey } from '../../api/client.js';
+import {
+  apiClient,
+  ApiClientError,
+  resolveOperationIdempotencyKey,
+  type IdempotencyKeySlot,
+} from '../../api/client.js';
 import { DataTable, type DataTableColumn } from '../../components/DataTable.js';
 import { ErrorBanner } from '../../components/ErrorBanner.js';
 import { KpiCard } from '../../components/KpiCard.js';
 import { LoadingSpinner } from '../../components/LoadingSpinner.js';
 import { StatusBadge } from '../../components/StatusBadge.js';
 import { useToast } from '../../components/Toast.js';
-import type { ApplicantDto, QualificationCycleDto } from '../../types/api.js';
+import { TxStatusCard, getTxToastFeedback, isTerminalTxStatus } from '../../components/TxStatusCard.js';
+import type { ApplicantDto, BlockchainTransactionDto, QualificationCycleDto } from '../../types/api.js';
 
 export function ExaminerDashboard() {
   const { pushToast } = useToast();
@@ -17,8 +23,13 @@ export function ExaminerDashboard() {
   const [filterMode, setFilterMode] = useState<'PENDING' | 'ALL' | 'PASSED'>('PENDING');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [txResult, setTxResult] = useState<{
+    transaction: BlockchainTransactionDto;
+    deduplicated: boolean;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const examKeyRef = useRef<IdempotencyKeySlot | null>(null);
 
   const loadData = () => {
     Promise.all([apiClient.listApplicants({ limit: 50 }), apiClient.listCycles({ limit: 50 })])
@@ -42,8 +53,16 @@ export function ExaminerDashboard() {
     setBusyId(cycleId);
     setError(null);
     try {
-      await apiClient.recordExam(cycleId, result, createIdempotencyKey(`exam-${result.toLowerCase()}`));
-      pushToast(`Recorded exam ${result} on-chain.`, 'success');
+      const key = resolveOperationIdempotencyKey(
+        examKeyRef,
+        `exam-${result.toLowerCase()}`,
+        `${cycleId}|${result}`
+      );
+      const res = await apiClient.recordExam(cycleId, result, key);
+      examKeyRef.current = null;
+      setTxResult({ transaction: res.transaction, deduplicated: res.deduplicated });
+      const fb = getTxToastFeedback(res.transaction, `Recorded exam ${result} on-chain.`);
+      pushToast(fb.message, fb.variant);
       loadData();
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Failed to record exam result.');
@@ -156,6 +175,21 @@ export function ExaminerDashboard() {
       </div>
 
       {error ? <ErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
+
+      {txResult ? (
+        <TxStatusCard
+          transaction={txResult.transaction}
+          deduplicated={txResult.deduplicated}
+          onTransactionUpdate={(updated) => {
+            setTxResult((prev) => (prev ? { ...prev, transaction: updated } : null));
+            if (isTerminalTxStatus(updated.status)) {
+              const fb = getTxToastFeedback(updated, 'Exam result confirmed on-chain.');
+              pushToast(fb.message, fb.variant);
+              loadData();
+            }
+          }}
+        />
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <KpiCard

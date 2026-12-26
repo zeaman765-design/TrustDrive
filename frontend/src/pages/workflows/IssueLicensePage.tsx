@@ -1,10 +1,15 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { apiClient, ApiClientError, createIdempotencyKey } from '../../api/client.js';
+import {
+  apiClient,
+  ApiClientError,
+  resolveOperationIdempotencyKey,
+  type IdempotencyKeySlot,
+} from '../../api/client.js';
 import { ErrorBanner } from '../../components/ErrorBanner.js';
 import { FormField } from '../../components/FormField.js';
 import { useToast } from '../../components/Toast.js';
-import { TxStatusCard } from '../../components/TxStatusCard.js';
+import { TxStatusCard, getTxToastFeedback, isTerminalTxStatus } from '../../components/TxStatusCard.js';
 import type {
   BlockchainTransactionDto,
   LicenseDto,
@@ -29,6 +34,7 @@ export function IssueLicensePage() {
   } | null>(null);
   const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const issueKeyRef = useRef<IdempotencyKeySlot | null>(null);
 
   const loadReadyCycles = () => {
     apiClient
@@ -36,7 +42,13 @@ export function IssueLicensePage() {
       .then((res) =>
         setCycles(res.items.filter((c) => c.trainingCompleted && c.examResult === 'PASSED'))
       )
-      .catch(() => {});
+      .catch((err) => {
+        setError(
+          err instanceof ApiClientError
+            ? { code: err.code, message: err.message }
+            : { message: 'Failed to load eligible qualification cycles.' }
+        );
+      });
   };
 
   useEffect(() => {
@@ -49,17 +61,29 @@ export function IssueLicensePage() {
     setError(null);
     setBusy(true);
     try {
+      const trimmedNum = licenseNumber.trim();
+      const key = resolveOperationIdempotencyKey(
+        issueKeyRef,
+        'issue',
+        `${cycleId}|${expiresAt}|${trimmedNum}`
+      );
       const res = await apiClient.issueLicense(
         {
           cycleId,
           expiresAt: new Date(`${expiresAt}T23:59:59.000Z`).toISOString(),
-          licenseNumber: licenseNumber.trim() || undefined,
+          licenseNumber: trimmedNum || undefined,
         },
-        createIdempotencyKey('issue')
+        key
       );
+      issueKeyRef.current = null;
       setIssuedLicense(res.license);
       setTxResult({ transaction: res.transaction, deduplicated: res.deduplicated });
-      pushToast(`License ${res.license.licenseNumber} issued.`, 'success');
+      const fb = getTxToastFeedback(
+        res.transaction,
+        `License ${res.license.licenseNumber} issued on-chain.`,
+        `License ${res.license.licenseNumber} created (${res.transaction.status}). Waiting for confirmation...`
+      );
+      pushToast(fb.message, fb.variant);
       loadReadyCycles();
     } catch (err) {
       setError(
@@ -86,7 +110,21 @@ export function IssueLicensePage() {
       ) : null}
 
       {txResult ? (
-        <TxStatusCard transaction={txResult.transaction} deduplicated={txResult.deduplicated} />
+        <TxStatusCard
+          transaction={txResult.transaction}
+          deduplicated={txResult.deduplicated}
+          onTransactionUpdate={(updated) => {
+            setTxResult((prev) => (prev ? { ...prev, transaction: updated } : null));
+            if (isTerminalTxStatus(updated.status)) {
+              const fb = getTxToastFeedback(updated, 'License issuance confirmed on-chain.');
+              pushToast(fb.message, fb.variant);
+              if (updated.status === 'CONFIRMED' && issuedLicense) {
+                apiClient.getLicenseById(issuedLicense.id).then(setIssuedLicense).catch(() => {});
+              }
+              loadReadyCycles();
+            }
+          }}
+        />
       ) : null}
 
       {issuedLicense ? (

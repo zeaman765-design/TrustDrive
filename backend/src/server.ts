@@ -24,6 +24,26 @@ async function main(): Promise<void> {
   }
 
   const app = createApp(config);
+
+  let syncWorker: { stop: () => Promise<void> } | null = null;
+  if (
+    config.blockchainRpcUrl &&
+    config.trustdriveContractAddress &&
+    config.databaseUrl
+  ) {
+    const [{ prisma }, { startBlockchainSyncWorker }] = await Promise.all([
+      import('./lib/prisma.js'),
+      import('./transactions/index.js'),
+    ]);
+    syncWorker = startBlockchainSyncWorker({
+      db: prisma as never,
+      env: config,
+      onError: (msg) => {
+        console.error(`[syncWorker] ${msg}`);
+      },
+    });
+  }
+
   const server: Server = app.listen(config.port, (err?: Error) => {
     if (err) {
       return;
@@ -52,8 +72,15 @@ async function main(): Promise<void> {
     }, SHUTDOWN_TIMEOUT_MS);
     forceExitTimer.unref();
 
-    server.close((closeError) => {
+    server.close(async (closeError) => {
       clearTimeout(forceExitTimer);
+      if (syncWorker) {
+        try {
+          await syncWorker.stop();
+        } catch {
+          // Ignore worker shutdown errors during exit
+        }
+      }
       if (closeError) {
         console.error('Error while closing HTTP server.');
         process.exit(1);

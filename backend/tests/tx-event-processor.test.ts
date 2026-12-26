@@ -887,4 +887,112 @@ describe('Phase 3 M3: processContractEvents orchestration, replay safety & curso
     }
     expect(callerProvider.destroy).not.toHaveBeenCalled();
   });
+
+  it('passes transactional db client to onEvent inside $transaction and skips onEvent on duplicate replay', async () => {
+    const txDb = {
+      blockchainEvent: {
+        findMany: vi.fn(async () => []),
+        create: vi.fn(async ({ data }) => ({
+          id: 'evt-1',
+          createdAt: new Date(),
+          ...data,
+        })),
+      },
+      blockchainSyncState: {
+        findUnique: vi.fn(async () => null),
+        upsert: vi.fn(async ({ create }) => ({
+          id: 'sync-1',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          ...create,
+        })),
+      },
+    };
+
+    let duplicateChecked = false;
+    const outerDb = {
+      ...txDb,
+      $transaction: vi.fn(async (fn: (tx: typeof txDb) => Promise<unknown>) => {
+        if (duplicateChecked) {
+          txDb.blockchainEvent.findMany = vi.fn(async () => [
+            {
+              id: 'evt-1',
+              chainId: 31337,
+              contractAddress: CHECKSUM_CONTRACT,
+              txHash: '0x' + 'aa'.repeat(32),
+              logIndex: 0,
+              blockNumber: 5n,
+              blockHash: '0x' + 'bb'.repeat(32),
+              eventName: 'LicenseIssued',
+              payload: {},
+              processedAt: new Date(),
+              createdAt: new Date(),
+            },
+          ]);
+        }
+        return fn(txDb);
+      }),
+    };
+
+    const iface = (await import('ethers')).Interface.from(
+      (await import('../src/blockchain/index.js')).TRUSTDRIVE_LICENSING_ABI
+    );
+    const encoded = iface.encodeEventLog('LicenseIssued', [
+      '0x' + '51'.repeat(32),
+      '0x' + 'a1'.repeat(32),
+      2,
+      1n,
+      '0x' + '00'.repeat(32),
+      '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
+      1798307016n,
+      1861487999n,
+    ]);
+
+    const provider = {
+      getBlockNumber: vi.fn(async () => 5),
+      getLogs: vi.fn(async () => [
+        {
+          address: CHECKSUM_CONTRACT,
+          topics: encoded.topics,
+          data: encoded.data,
+          blockNumber: 5,
+          transactionHash: '0x' + 'aa'.repeat(32),
+          transactionIndex: 0,
+          blockHash: '0x' + 'bb'.repeat(32),
+          index: 0,
+          removed: false,
+        },
+      ]),
+      destroy: vi.fn(),
+    };
+
+    const onEvent = vi.fn(async (_created, _parsed, passedTx) => {
+      expect(passedTx).toBe(txDb);
+    });
+
+    const first = await processContractEvents({
+      db: outerDb as never,
+      provider,
+      chainId: 31337,
+      contractAddress: CHECKSUM_CONTRACT,
+      fromBlock: 5,
+      toBlock: 5,
+      onEvent,
+    });
+    expect(first.insertedCount).toBe(1);
+    expect(onEvent).toHaveBeenCalledTimes(1);
+
+    duplicateChecked = true;
+    const second = await processContractEvents({
+      db: outerDb as never,
+      provider,
+      chainId: 31337,
+      contractAddress: CHECKSUM_CONTRACT,
+      fromBlock: 5,
+      toBlock: 5,
+      onEvent,
+    });
+    expect(second.duplicateCount).toBe(1);
+    expect(onEvent).toHaveBeenCalledTimes(1);
+  });
 });

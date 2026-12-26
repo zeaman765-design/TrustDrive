@@ -102,6 +102,15 @@ export interface EventProcessorDbModels {
     TransactionsDbModels['blockchainSyncState'],
     'findUnique' | 'upsert'
   >;
+  license?: {
+    findUnique(args: {
+      where: { id?: string; onChainLicenseId?: string };
+    }): Promise<any>;
+    update(args: {
+      where: { id: string };
+      data: Record<string, any>;
+    }): Promise<any>;
+  };
 }
 
 export interface EventProcessorDbClient extends EventProcessorDbModels {

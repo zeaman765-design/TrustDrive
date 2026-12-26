@@ -1,7 +1,10 @@
 import { ShieldCheck } from 'lucide-react';
 import { Link, Outlet } from 'react-router-dom';
+import { getDashboardPathForRole, useAuth } from '../auth/AuthContext.js';
 
 export function PublicLayout() {
+  const { user, isLoading } = useAuth();
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
       <a
@@ -20,12 +23,26 @@ export function PublicLayout() {
             <Link to="/verify" className="font-medium text-slate-600 hover:text-slate-900">
               Scanner & Lookup
             </Link>
-            <Link
-              to="/login"
-              className="rounded-lg bg-slate-900 px-3.5 py-1.5 font-medium text-white hover:bg-slate-800"
-            >
-              Portal Sign In
-            </Link>
+            {isLoading ? (
+              <span
+                aria-hidden="true"
+                className="inline-block h-8 w-28 rounded-lg bg-slate-100"
+              />
+            ) : user ? (
+              <Link
+                to={getDashboardPathForRole(user.role)}
+                className="rounded-lg bg-emerald-600 px-3.5 py-1.5 font-medium text-white hover:bg-emerald-700"
+              >
+                Back to Dashboard
+              </Link>
+            ) : (
+              <Link
+                to="/login"
+                className="rounded-lg bg-slate-900 px-3.5 py-1.5 font-medium text-white hover:bg-slate-800"
+              >
+                Portal Sign In
+              </Link>
+            )}
           </div>
         </div>
       </header>

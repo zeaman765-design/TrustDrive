@@ -17,6 +17,7 @@ import {
   toJsonValue,
   type BlockchainEventRecord,
   type EventProcessorDbClient,
+  type EventProcessorDbModels,
   type EventProviderLike,
   type TransactionLogLike,
 } from './types.js';
@@ -61,7 +62,8 @@ export interface ProcessEventsOptions {
   clock?: () => Date;
   onEvent?: (
     event: BlockchainEventRecord,
-    parsed: ParsedTrustDriveEvent
+    parsed: ParsedTrustDriveEvent,
+    db: EventProcessorDbModels
   ) => Promise<void> | void;
 }
 
@@ -612,7 +614,7 @@ export async function processContractEvents(
 
               existingKeys.add(dedupeKey);
               chunkInserted += 1;
-              await options.onEvent?.(created, item);
+              await options.onEvent?.(created, item, tx);
             }
 
             await tx.blockchainSyncState.upsert({
@@ -670,7 +672,7 @@ export async function processContractEvents(
               },
             });
             insertedCount += 1;
-            await options.onEvent?.(created, item);
+            await options.onEvent?.(created, item, options.db);
           } catch (error) {
             if (isPrismaUniqueConstraintError(error)) {
               duplicateCount += 1;
