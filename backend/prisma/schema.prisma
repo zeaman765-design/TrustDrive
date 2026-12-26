@@ -1,8 +1,6 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../generated/prisma"
@@ -10,4 +8,262 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum OperationalRole {
+  LICENSING_AUTHORITY
+  DRIVING_SCHOOL
+  EXAMINER
+  VERIFIER
+}
+
+enum LicenseStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  SUSPENDED
+  REVOKED
+}
+
+enum QualificationCycleType {
+  INITIAL
+  RENEWAL
+  REAPPLICATION
+}
+
+enum QualificationCycleStatus {
+  IN_PROGRESS
+  CANCELLED
+  ISSUED
+}
+
+enum ExamResult {
+  NOT_TAKEN
+  FAILED
+  PASSED
+}
+
+enum BlockchainTxStatus {
+  PENDING
+  BROADCAST
+  MINED
+  CONFIRMED
+  FAILED
+  DROPPED
+}
+
+model User {
+  id               String          @id @default(uuid())
+  email            String          @unique
+  passwordHash     String
+  fullName         String
+  role             OperationalRole
+  walletAddress    String?         @unique
+  organizationName String?
+  isActive         Boolean         @default(true)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  issuedLicenses License[]               @relation("IssuedLicenses")
+  transactions   BlockchainTransaction[]
+  verifications  VerificationRecord[]
+  auditLogs      AuditLog[]
+
+  @@index([role])
+  @@index([isActive])
+  @@map("users")
+}
+
+model Applicant {
+  id                 String   @id @default(uuid())
+  onChainApplicantId String   @unique
+  nationalIdNumber   String   @unique
+  fullName           String
+  dateOfBirth        DateTime
+  phoneNumber        String?
+  address            String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  cycles   QualificationCycle[]
+  licenses License[]
+
+  @@map("applicants")
+}
+
+model QualificationCycle {
+  id                    String                   @id @default(uuid())
+  applicantId           String
+  category              Int
+  cycleNumber           Int
+  cycleType             QualificationCycleType
+  status                QualificationCycleStatus @default(IN_PROGRESS)
+  priorLicenseId        String?
+  trainingCompleted     Boolean                  @default(false)
+  trainingSchoolAddress String?
+  trainingCompletedAt   DateTime?
+  examResult            ExamResult               @default(NOT_TAKEN)
+  examinerAddress       String?
+  examRecordedAt        DateTime?
+  cancellationReason    String?
+  cancelledAt           DateTime?
+  startedAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+
+  applicant     Applicant @relation(fields: [applicantId], references: [id], onDelete: Restrict)
+  priorLicense  License?  @relation("CyclePriorLicense", fields: [priorLicenseId], references: [id], onDelete: SetNull)
+  issuedLicense License?  @relation("CycleIssuedLicense")
+
+  @@unique([applicantId, category, cycleNumber])
+  @@index([applicantId, category, status])
+  @@index([priorLicenseId])
+  @@map("qualification_cycles")
+}
+
+model License {
+  id                String        @id @default(uuid())
+  onChainLicenseId  String        @unique
+  licenseNumber     String        @unique
+  applicantId       String
+  cycleId           String?       @unique
+  previousLicenseId String?
+  category          Int
+  status            LicenseStatus @default(PENDING)
+  metadataHash      String
+  verificationHash  String        @unique
+  issuerAddress     String?
+  issuedByUserId    String?
+  issuedAt          DateTime?
+  expiresAt         DateTime
+  suspendedAt       DateTime?
+  revokedAt         DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  applicant          Applicant               @relation(fields: [applicantId], references: [id], onDelete: Restrict)
+  cycle              QualificationCycle?     @relation("CycleIssuedLicense", fields: [cycleId], references: [id], onDelete: SetNull)
+  previousLicense    License?                @relation("LicenseLineage", fields: [previousLicenseId], references: [id], onDelete: SetNull)
+  nextLicenses       License[]               @relation("LicenseLineage")
+  issuedByUser       User?                   @relation("IssuedLicenses", fields: [issuedByUserId], references: [id], onDelete: SetNull)
+  referencedByCycles QualificationCycle[]    @relation("CyclePriorLicense")
+  transactions       BlockchainTransaction[]
+  verifications      VerificationRecord[]
+
+  @@index([applicantId, category])
+  @@index([status])
+  @@index([expiresAt])
+  @@index([previousLicenseId])
+  @@index([issuedByUserId])
+  @@map("licenses")
+}
+
+model BlockchainTransaction {
+  id                String             @id @default(uuid())
+  idempotencyKey    String             @unique
+  signerRole        OperationalRole
+  signerAddress     String
+  contractAddress   String
+  chainId           Int
+  action            String
+  txHash            String?            @unique
+  nonce             Int?
+  status            BlockchainTxStatus @default(PENDING)
+  requestPayload    Json
+  blockNumber       BigInt?
+  blockHash         String?
+  gasUsed           BigInt?
+  confirmations     Int                @default(0)
+  retryCount        Int                @default(0)
+  lastErrorCode     String?
+  lastErrorMessage  String?
+  submittedByUserId String?
+  licenseId         String?
+  broadcastAt       DateTime?
+  minedAt           DateTime?
+  confirmedAt       DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  submittedByUser User?    @relation(fields: [submittedByUserId], references: [id], onDelete: SetNull)
+  license         License? @relation(fields: [licenseId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([signerRole, signerAddress, nonce])
+  @@index([blockNumber])
+  @@index([licenseId])
+  @@index([submittedByUserId])
+  @@map("blockchain_transactions")
+}
+
+model BlockchainEvent {
+  id              String   @id @default(uuid())
+  chainId         Int
+  contractAddress String
+  txHash          String
+  logIndex        Int
+  blockNumber     BigInt
+  blockHash       String
+  eventName       String
+  payload         Json
+  processedAt     DateTime @default(now())
+  createdAt       DateTime @default(now())
+
+  @@unique([txHash, logIndex])
+  @@index([blockNumber])
+  @@index([eventName, blockNumber])
+  @@index([contractAddress, blockNumber])
+  @@map("blockchain_events")
+}
+
+model BlockchainSyncState {
+  id                     String    @id @default(uuid())
+  chainId                Int
+  contractAddress        String
+  lastProcessedBlock     BigInt    @default(0)
+  lastProcessedBlockHash String?
+  lastSyncedAt           DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@unique([chainId, contractAddress])
+  @@map("blockchain_sync_states")
+}
+
+model VerificationRecord {
+  id                  String   @id @default(uuid())
+  licenseId           String?
+  onChainLicenseId    String
+  verifiedByUserId    String?
+  verifierAddress     String?
+  isValid             Boolean
+  effectiveStatus     String
+  verificationChannel String
+  txHash              String?
+  verifiedAt          DateTime @default(now())
+
+  license        License? @relation(fields: [licenseId], references: [id], onDelete: SetNull)
+  verifiedByUser User?    @relation(fields: [verifiedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([licenseId, verifiedAt])
+  @@index([onChainLicenseId, verifiedAt])
+  @@index([verifiedByUserId])
+  @@map("verification_records")
+}
+
+model AuditLog {
+  id          String           @id @default(uuid())
+  actorUserId String?
+  actorRole   OperationalRole?
+  action      String
+  entityType  String
+  entityId    String
+  metadata    Json?
+  createdAt   DateTime         @default(now())
+
+  actorUser User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
 }
