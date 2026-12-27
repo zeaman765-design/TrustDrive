@@ -4,11 +4,13 @@
   "type": "module",
   "scripts": {
     "compile": "hardhat compile",
+    "compile:production": "hardhat compile --build-profile production",
     "test": "hardhat test",
     "test:solidity": "hardhat test solidity",
     "test:mocha": "hardhat test mocha",
     "node": "hardhat node",
-    "deploy:local": "hardhat ignition deploy --network localhost ignition/modules/TrustDriveLicensing.ts"
+    "deploy:local": "hardhat ignition deploy --network localhost ignition/modules/TrustDriveLicensing.ts",
+    "deploy:sepolia": "hardhat ignition deploy --network sepolia --build-profile production ignition/modules/TrustDriveLicensing.ts"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-ethers": "^4.2.3",

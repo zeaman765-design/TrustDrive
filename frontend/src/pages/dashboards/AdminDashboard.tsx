@@ -141,9 +141,13 @@ export function AdminDashboard() {
           icon={<Shield className="h-4 w-4" />}
         />
         <KpiCard
-          label="Chain Target"
-          value="Local 31337"
-          hint="Hardhat 3 + Ignition prototype"
+          label="Client Environment"
+          value={import.meta.env.PROD ? 'Production' : 'Development'}
+          hint={
+            import.meta.env.PROD
+              ? 'Built for hosted deployment'
+              : 'Local Vite development build'
+          }
           icon={<CheckCircle2 className="h-4 w-4" />}
         />
       </div>

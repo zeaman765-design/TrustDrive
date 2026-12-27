@@ -21,6 +21,7 @@ describe('parseEnv', () => {
       corsOrigins: ['http://localhost:5173'],
       blockchainRpcUrl: undefined,
       blockchainChainId: undefined,
+      blockchainStartBlock: 0,
       trustdriveContractAddress: undefined,
       blockchainTxConfirmations: 1,
       blockchainTxTimeoutMs: 30000,
@@ -91,6 +92,7 @@ describe('parseEnv', () => {
       CORS_ORIGINS: 'https://portal.example.com, https://admin.example.com',
       BLOCKCHAIN_RPC_URL: 'https://rpc.example.internal/v1',
       BLOCKCHAIN_CHAIN_ID: '31337',
+      BLOCKCHAIN_START_BLOCK: '12345',
       TRUSTDRIVE_CONTRACT_ADDRESS: DUMMY_CONTRACT,
       BLOCKCHAIN_TX_CONFIRMATIONS: '3',
       BLOCKCHAIN_TX_TIMEOUT_MS: '45000',
@@ -111,6 +113,7 @@ describe('parseEnv', () => {
       corsOrigins: ['https://portal.example.com', 'https://admin.example.com'],
       blockchainRpcUrl: 'https://rpc.example.internal/v1',
       blockchainChainId: 31337,
+      blockchainStartBlock: 12345,
       trustdriveContractAddress: DUMMY_CONTRACT,
       blockchainTxConfirmations: 3,
       blockchainTxTimeoutMs: 45000,
@@ -207,6 +210,13 @@ describe('parseEnv', () => {
       },
     );
 
+    it.each(['-1', '1.5', 'invalid'])(
+      'rejects invalid BLOCKCHAIN_START_BLOCK %j',
+      (blockchainStartBlock) => {
+        expect(() => parseEnv({ BLOCKCHAIN_START_BLOCK: blockchainStartBlock })).toThrow();
+      },
+    );
+
     it.each([
       '1111111111111111111111111111111111111111',
       '0x1234',
@@ -254,6 +264,12 @@ describe('parseEnv', () => {
       NODE_ENV: 'production',
       DATABASE_URL: 'postgresql://prod_user:synthetic_prod_pw_99@db.prod.example.com:5432/trustdrive',
       FRONTEND_URL: 'https://trustdrive.example.com',
+      CORS_ORIGINS: 'https://trustdrive.example.com',
+      BLOCKCHAIN_RPC_URL: 'https://sepolia.example.internal/v1',
+      BLOCKCHAIN_CHAIN_ID: '11155111',
+      BLOCKCHAIN_START_BLOCK: '7500000',
+      TRUSTDRIVE_CONTRACT_ADDRESS: DUMMY_CONTRACT,
+      PUBLIC_VERIFY_BASE_URL: 'https://trustdrive.example.com/verify',
       JWT_SECRET: DUMMY_JWT_SECRET,
     };
 
@@ -264,6 +280,9 @@ describe('parseEnv', () => {
       expect(result.databaseUrl).toBe(validProductionEnv.DATABASE_URL);
       expect(result.frontendUrl).toBe(validProductionEnv.FRONTEND_URL);
       expect(result.corsOrigins).toEqual(['https://trustdrive.example.com']);
+      expect(result.blockchainChainId).toBe(11155111);
+      expect(result.blockchainStartBlock).toBe(7500000);
+      expect(result.publicVerifyBaseUrl).toBe('https://trustdrive.example.com/verify');
       expect(result.jwtSecret).toBe(DUMMY_JWT_SECRET);
     });
 
@@ -292,6 +311,7 @@ describe('parseEnv', () => {
         '::1 FRONTEND_URL',
         { ...validProductionEnv, FRONTEND_URL: 'http://[::1]:5173' },
       ],
+      ['missing CORS_ORIGINS', { ...validProductionEnv, CORS_ORIGINS: undefined }],
       [
         'localhost in CORS_ORIGINS',
         {
@@ -308,6 +328,21 @@ describe('parseEnv', () => {
         { ...validProductionEnv, CORS_ORIGINS: 'http://[::1]:3000' },
       ],
       ['wildcard CORS_ORIGINS', { ...validProductionEnv, CORS_ORIGINS: '*' }],
+      ['missing BLOCKCHAIN_RPC_URL', { ...validProductionEnv, BLOCKCHAIN_RPC_URL: undefined }],
+      ['missing BLOCKCHAIN_CHAIN_ID', { ...validProductionEnv, BLOCKCHAIN_CHAIN_ID: undefined }],
+      ['missing BLOCKCHAIN_START_BLOCK', { ...validProductionEnv, BLOCKCHAIN_START_BLOCK: undefined }],
+      [
+        'missing TRUSTDRIVE_CONTRACT_ADDRESS',
+        { ...validProductionEnv, TRUSTDRIVE_CONTRACT_ADDRESS: undefined },
+      ],
+      [
+        'missing PUBLIC_VERIFY_BASE_URL',
+        { ...validProductionEnv, PUBLIC_VERIFY_BASE_URL: undefined },
+      ],
+      [
+        'localhost PUBLIC_VERIFY_BASE_URL',
+        { ...validProductionEnv, PUBLIC_VERIFY_BASE_URL: 'http://localhost:5173/verify' },
+      ],
     ])('rejects production configuration with %s', (_label, input) => {
       expect(() => parseEnv(input)).toThrow();
     });

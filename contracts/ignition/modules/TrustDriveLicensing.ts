@@ -7,16 +7,10 @@ export default buildModule("TrustDriveLicensingModule", (m) => {
     from: admin,
   });
 
-  const licensingAuthorityAccount = m.getParameter(
-    "licensingAuthorityAccount",
-    m.getAccount(1),
-  );
-  const drivingSchoolAccount = m.getParameter(
-    "drivingSchoolAccount",
-    m.getAccount(2),
-  );
-  const examinerAccount = m.getParameter("examinerAccount", m.getAccount(3));
-  const verifierAccount = m.getParameter("verifierAccount", m.getAccount(4));
+  const licensingAuthorityAccount = m.getParameter("licensingAuthorityAccount");
+  const drivingSchoolAccount = m.getParameter("drivingSchoolAccount");
+  const examinerAccount = m.getParameter("examinerAccount");
+  const verifierAccount = m.getParameter("verifierAccount");
 
   const licensingAuthorityRole = m.staticCall(
     trustDriveLicensing,

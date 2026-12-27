@@ -10,6 +10,7 @@ export type Env = Readonly<{
   corsOrigins: readonly string[];
   blockchainRpcUrl: string | undefined;
   blockchainChainId: number | undefined;
+  blockchainStartBlock: number;
   trustdriveContractAddress: string | undefined;
   blockchainTxConfirmations: number;
   blockchainTxTimeoutMs: number;
@@ -213,6 +214,7 @@ const rawEnvSchema = z.object({
     })
     .optional(),
   BLOCKCHAIN_CHAIN_ID: createIntegerSchema(1).optional(),
+  BLOCKCHAIN_START_BLOCK: createIntegerSchema(0).optional(),
   TRUSTDRIVE_CONTRACT_ADDRESS: z
     .string({ error: 'Must be a valid Ethereum address' })
     .trim()
@@ -272,6 +274,7 @@ export function parseEnv(
     CORS_ORIGINS: emptyToUndefined(safeInput.CORS_ORIGINS),
     BLOCKCHAIN_RPC_URL: emptyToUndefined(safeInput.BLOCKCHAIN_RPC_URL),
     BLOCKCHAIN_CHAIN_ID: emptyToUndefined(safeInput.BLOCKCHAIN_CHAIN_ID),
+    BLOCKCHAIN_START_BLOCK: emptyToUndefined(safeInput.BLOCKCHAIN_START_BLOCK),
     TRUSTDRIVE_CONTRACT_ADDRESS: emptyToUndefined(safeInput.TRUSTDRIVE_CONTRACT_ADDRESS),
     BLOCKCHAIN_TX_CONFIRMATIONS: emptyToUndefined(safeInput.BLOCKCHAIN_TX_CONFIRMATIONS),
     BLOCKCHAIN_TX_TIMEOUT_MS: emptyToUndefined(safeInput.BLOCKCHAIN_TX_TIMEOUT_MS),
@@ -326,6 +329,63 @@ export function parseEnv(
           ctx.addIssue({
             code: 'custom',
             path: ['FRONTEND_URL'],
+            message: 'Must not point to a loopback address in production',
+          });
+        }
+      }
+
+      if (!data.CORS_ORIGINS) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['CORS_ORIGINS'],
+          message: 'Required in production',
+        });
+      }
+
+      if (!data.BLOCKCHAIN_RPC_URL) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BLOCKCHAIN_RPC_URL'],
+          message: 'Required in production',
+        });
+      }
+
+      if (data.BLOCKCHAIN_CHAIN_ID === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BLOCKCHAIN_CHAIN_ID'],
+          message: 'Required in production',
+        });
+      }
+
+      if (data.BLOCKCHAIN_START_BLOCK === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BLOCKCHAIN_START_BLOCK'],
+          message: 'Required in production',
+        });
+      }
+
+      if (!data.TRUSTDRIVE_CONTRACT_ADDRESS) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['TRUSTDRIVE_CONTRACT_ADDRESS'],
+          message: 'Required in production',
+        });
+      }
+
+      if (!data.PUBLIC_VERIFY_BASE_URL) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PUBLIC_VERIFY_BASE_URL'],
+          message: 'Required in production',
+        });
+      } else {
+        const verifyParsed = tryParseUrl(data.PUBLIC_VERIFY_BASE_URL);
+        if (verifyParsed && isLoopbackHostname(verifyParsed.hostname)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['PUBLIC_VERIFY_BASE_URL'],
             message: 'Must not point to a loopback address in production',
           });
         }
@@ -412,6 +472,7 @@ export function parseEnv(
     corsOrigins: Object.freeze(corsOrigins),
     blockchainRpcUrl: parsed.BLOCKCHAIN_RPC_URL,
     blockchainChainId: parsed.BLOCKCHAIN_CHAIN_ID,
+    blockchainStartBlock: parsed.BLOCKCHAIN_START_BLOCK ?? 0,
     trustdriveContractAddress: parsed.TRUSTDRIVE_CONTRACT_ADDRESS,
     blockchainTxConfirmations: parsed.BLOCKCHAIN_TX_CONFIRMATIONS,
     blockchainTxTimeoutMs: parsed.BLOCKCHAIN_TX_TIMEOUT_MS,

@@ -1176,6 +1176,13 @@ function isMainModule(): boolean {
 }
 
 if (isMainModule()) {
+  if (process.env.NODE_ENV === 'production') {
+    console.error(
+      'Refusing to run development seed in production (NODE_ENV=production). Use `npm run user:provision` to create production institutional accounts.'
+    );
+    process.exit(1);
+  }
+
   void (async () => {
     await import('dotenv/config');
     const { prisma, connectDatabase, disconnectDatabase } = await import(

@@ -143,6 +143,8 @@ export async function runSyncCycle(
 
     const contractAddress = resolveContractAddress(undefined, sourceEnv);
     const chainId = sourceEnv.blockchainChainId ?? 31337;
+    const rawStartBlock = sourceEnv.blockchainStartBlock ?? 0;
+    const startBlock = BigInt(Math.max(0, rawStartBlock));
     const syncState = await options.db.blockchainSyncState.findUnique({
       where: {
         chainId_contractAddress: {
@@ -155,8 +157,10 @@ export async function runSyncCycle(
     let fromBlockOverride: bigint | undefined;
     if (syncState) {
       const currentBlock = BigInt(await provider.getBlockNumber());
-      if (syncState.lastProcessedBlock > currentBlock) {
-        fromBlockOverride = 0n;
+      if (syncState.lastProcessedBlock < startBlock) {
+        fromBlockOverride = startBlock;
+      } else if (syncState.lastProcessedBlock > currentBlock) {
+        fromBlockOverride = startBlock;
       } else if (
         syncState.lastProcessedBlockHash &&
         typeof provider.getBlock === 'function'
@@ -169,7 +173,7 @@ export async function runSyncCycle(
           blockAtCursor.hash.toLowerCase() !==
             syncState.lastProcessedBlockHash.toLowerCase()
         ) {
-          fromBlockOverride = 0n;
+          fromBlockOverride = startBlock;
         }
       }
     }
@@ -182,7 +186,7 @@ export async function runSyncCycle(
       contractAddress,
       chainId,
       fromBlock: fromBlockOverride,
-      initialFromBlock: 0n,
+      initialFromBlock: startBlock,
       onEvent: async (_created, parsed, tx) => {
         const projectionDb = tx.license ? (tx as unknown as LicenseProjectionDbClient) : options.db;
         await projectLicenseEvent(projectionDb, parsed);

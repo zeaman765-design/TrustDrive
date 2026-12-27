@@ -1,0 +1,8 @@
+{
+  "TrustDriveLicensingModule": {
+    "licensingAuthorityAccount": "0xedE0EEeEb60Fb18f8e577b50D3239c6476507DdD",
+    "drivingSchoolAccount": "0x3b46BFA5e0c3c8FeCB88CF498eae0300e9872521",
+    "examinerAccount": "0x892e8FDeC48335F6B7E55Bf7620B210a49C77D29",
+    "verifierAccount": "0xB9ACA799C208C4Ea2388C6F0D6Eeb38E98373eA8"
+  }
+}

@@ -543,4 +543,57 @@ describe('syncWorker & recovery', () => {
     expect(applied).toBe(1);
     expect(h.licenses.get('lic-551')?.status).toBe(LicenseStatus.ACTIVE);
   });
+
+  it('starts initial sync and chain-reset/reorg recovery at configured blockchainStartBlock', async () => {
+    const startBlock = 7_500_000;
+    const h = createSyncHarness();
+    const initialProvider = {
+      getBlockNumber: vi.fn(async () => 7_500_005),
+      getBlock: vi.fn(async () => ({ hash: '0x' + 'aa'.repeat(32), number: 7_500_005 })),
+      getTransactionReceipt: vi.fn(async () => null),
+      getTransactionCount: vi.fn(async () => 0),
+      getTransaction: vi.fn(async () => null),
+      getLogs: vi.fn(async () => []),
+      destroy: vi.fn(),
+    };
+
+    const initialRes = await runSyncCycle({
+      db: h.db,
+      provider: initialProvider,
+      env: {
+        blockchainChainId: 11155111,
+        blockchainStartBlock: startBlock,
+        trustdriveContractAddress: CONTRACT_ADDR,
+        blockchainTxConfirmations: 1,
+        blockchainTxTimeoutMs: 30_000,
+      },
+    });
+    expect(initialRes.events.fromBlock).toBe(BigInt(startBlock));
+    expect(initialRes.events.toBlock).toBe(7_500_005n);
+
+    // Chain-reset / reorg with block hash mismatch must reset to startBlock, never 0n
+    const reorgProvider = {
+      getBlockNumber: vi.fn(async () => 7_500_010),
+      getBlock: vi.fn(async () => ({ hash: '0x' + 'ff'.repeat(32), number: 7_500_005 })),
+      getTransactionReceipt: vi.fn(async () => null),
+      getTransactionCount: vi.fn(async () => 0),
+      getTransaction: vi.fn(async () => null),
+      getLogs: vi.fn(async () => []),
+      destroy: vi.fn(),
+    };
+
+    const reorgRes = await runSyncCycle({
+      db: h.db,
+      provider: reorgProvider,
+      env: {
+        blockchainChainId: 11155111,
+        blockchainStartBlock: startBlock,
+        trustdriveContractAddress: CONTRACT_ADDR,
+        blockchainTxConfirmations: 1,
+        blockchainTxTimeoutMs: 30_000,
+      },
+    });
+    expect(reorgRes.events.fromBlock).toBe(BigInt(startBlock));
+    expect(reorgRes.events.toBlock).toBe(7_500_010n);
+  });
 });

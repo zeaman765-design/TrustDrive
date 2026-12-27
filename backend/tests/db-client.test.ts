@@ -277,6 +277,12 @@ describe('Database client lifecycle and singleton behavior (src/lib/prisma.ts)',
       process.env.DATABASE_URL = TEST_DB_URL;
       process.env.JWT_SECRET = 'synthetic-production-jwt-secret-min-32-chars';
       process.env.FRONTEND_URL = 'https://trustdrive.example.com';
+      process.env.CORS_ORIGINS = 'https://trustdrive.example.com';
+      process.env.BLOCKCHAIN_RPC_URL = 'https://sepolia.example.internal/v1';
+      process.env.BLOCKCHAIN_CHAIN_ID = '11155111';
+      process.env.BLOCKCHAIN_START_BLOCK = '7500000';
+      process.env.TRUSTDRIVE_CONTRACT_ADDRESS = '0x1111111111111111111111111111111111111111';
+      process.env.PUBLIC_VERIFY_BASE_URL = 'https://trustdrive.example.com/verify';
 
       const mod1 = await import('../src/lib/prisma.js');
       const client1 = mod1.getPrismaClient();
