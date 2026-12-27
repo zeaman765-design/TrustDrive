@@ -23,7 +23,7 @@ import {
 } from './types.js';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
-const DEFAULT_MAX_BLOCK_RANGE = 1000;
+const DEFAULT_MAX_BLOCK_RANGE = 10;
 const DEFAULT_CONFIRMATION_LAG = 0;
 
 const trustDriveInterface = new Interface(TRUSTDRIVE_LICENSING_ABI);
