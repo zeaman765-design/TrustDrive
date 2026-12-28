@@ -995,4 +995,28 @@ describe('Phase 3 M3: processContractEvents orchestration, replay safety & curso
     expect(second.duplicateCount).toBe(1);
     expect(onEvent).toHaveBeenCalledTimes(1);
   });
+
+  it('passes { maxWait: 15_000, timeout: 15_000 } to $transaction in runChunkTransaction()', async () => {
+    const { db } = createInMemoryEventDb({ withTransaction: true });
+
+    const provider: EventProviderLike = {
+      getBlockNumber: vi.fn(async () => 1),
+      getLogs: vi.fn(async () => []),
+    };
+
+    await processContractEvents({
+      db,
+      provider,
+      chainId: 11155111,
+      contractAddress: CHECKSUM_CONTRACT,
+      fromBlock: 1,
+      toBlock: 1,
+    });
+
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      maxWait: 15_000,
+      timeout: 15_000,
+    });
+  });
 });

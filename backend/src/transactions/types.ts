@@ -115,7 +115,8 @@ export interface EventProcessorDbModels {
 
 export interface EventProcessorDbClient extends EventProcessorDbModels {
   $transaction?: <T>(
-    fn: (tx: EventProcessorDbModels) => Promise<T>
+    fn: (tx: EventProcessorDbModels) => Promise<T>,
+    options?: { maxWait?: number; timeout?: number }
   ) => Promise<T>;
 }
 

@@ -639,7 +639,7 @@ export async function processContractEvents(
             });
 
             return { chunkInserted, chunkDuplicates };
-          });
+          }, { maxWait: 15_000, timeout: 15_000 });
 
         let chunkResult: { chunkInserted: number; chunkDuplicates: number };
         try {
